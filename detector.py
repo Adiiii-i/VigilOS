@@ -5,29 +5,19 @@ import numpy as np
 import cv2
 from ultralytics import YOLO
 
-import sys
-
-# Alleviate Hugging Face ZeroGPU restriction dynamically
 try:
 	import spaces
+	_gpu_decorator = spaces.GPU
 except ImportError:
-	# Define a mock spaces module so local runs don't crash on macOS/CPU
-	class DummySpaces:
-		@staticmethod
-		def GPU(func=None, duration=None):
-			if func is not None:
-				return func
-			def decorator(f):
-				return f
-			return decorator
-	sys.modules["spaces"] = DummySpaces
-	import spaces
+	def _gpu_decorator(func=None, duration=None):
+		if func is not None:
+			return func
+		return lambda f: f
 
-# Classes considered violent / threatening
+# COCO classes treated as hazardous objects
 THREAT_CLASSES = {"knife", "fork", "scissors", "bottle"}
 
-# COCO class IDs we care about:
-# 0=person, 39=bottle, 42=fork, 43=knife, 76=scissors
+# COCO class IDs: 0=person, 39=bottle, 42=fork, 43=knife, 76=scissors
 COCO_TARGET_IDS = [0, 39, 42, 43, 76]
 
 PERSON_LABEL = "person"
@@ -38,7 +28,7 @@ try:
 except ImportError:
 	torch = None
 
-@spaces.GPU
+@_gpu_decorator
 def _run_yolo_inference(model, frame, imgsz, device, classes):
 	return model(
 		frame,

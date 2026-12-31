@@ -251,12 +251,13 @@ class DetectionEngine:
                 cached_concealed = concealed_boxes
 
                 # Update stats
-                if threats:
-                    self.total_detections += len(threats)
-                    for label, _, _ in threats:
-                        self.threat_counts[label] = self.threat_counts.get(label, 0) + 1
-                if concealed_boxes:
-                    self.total_concealed += len(concealed_boxes)
+                with self._lock:
+                    if threats:
+                        self.total_detections += len(threats)
+                        for label, _, _ in threats:
+                            self.threat_counts[label] = self.threat_counts.get(label, 0) + 1
+                    if concealed_boxes:
+                        self.total_concealed += len(concealed_boxes)
 
                 # ─── ALERT PIPELINE ───
                 # Priority: weapon threats send WhatsApp + log.
@@ -291,21 +292,12 @@ class DetectionEngine:
                             full_path = pre_path
 
                         ts = timestamp_now()
-                        # Build a clear, professional alert message
                         message = (
-                            f"🚨 *SECURITY ALERT — WEAPON DETECTED*\n"
-                            f"━━━━━━━━━━━━━━━━━━━━━━━\n"
-                            f"🔪 Object: {best_label.upper()}\n"
-                            f"📊 Confidence: {best_conf:.0%}\n"
-                            f"🕐 Time: {ts}\n"
+                            f"ALERT: {best_label.upper()} detected "
+                            f"(confidence {best_conf:.0%}) at {ts}."
                         )
                         if has_concealment:
-                            message += f"⚠️ Warning: {len(concealed_boxes)} person(s) with concealed face\n"
-                        message += (
-                            f"━━━━━━━━━━━━━━━━━━━━━━━\n"
-                            f"📸 Snapshot and 10s video clip saved.\n"
-                            f"🖥️ View dashboard: http://localhost:8080"
-                        )
+                            message += f" {len(concealed_boxes)} person(s) with concealed face."
 
                         media_url_prefix = os.getenv("MEDIA_URL_PREFIX")
                         media_url = None
@@ -359,12 +351,13 @@ class DetectionEngine:
                 print(f"[Engine] Client face check error: {e}")
 
         # Update stats
-        if threats:
-            self.total_detections += len(threats)
-            for label, _, _ in threats:
-                self.threat_counts[label] = self.threat_counts.get(label, 0) + 1
-        if concealed_boxes:
-            self.total_concealed += len(concealed_boxes)
+        with self._lock:
+            if threats:
+                self.total_detections += len(threats)
+                for label, _, _ in threats:
+                    self.threat_counts[label] = self.threat_counts.get(label, 0) + 1
+            if concealed_boxes:
+                self.total_concealed += len(concealed_boxes)
 
         has_weapon = bool(threats)
         has_concealment = bool(concealed_boxes)
@@ -376,19 +369,11 @@ class DetectionEngine:
                 snapshot_path = save_frame_snapshot(frame)
                 ts = timestamp_now()
                 message = (
-                    f"🚨 *SECURITY ALERT — WEAPON DETECTED*\n"
-                    f"━━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"🔪 Object: {best_label.upper()}\n"
-                    f"📊 Confidence: {best_conf:.0%}\n"
-                    f"🕐 Time: {ts}\n"
+                    f"ALERT: {best_label.upper()} detected "
+                    f"(confidence {best_conf:.0%}) at {ts}."
                 )
                 if has_concealment:
-                    message += f"⚠️ Warning: {len(concealed_boxes)} person(s) with concealed face\n"
-                message += (
-                    f"━━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"📸 Snapshot saved.\n"
-                    f"🖥️ View dashboard: http://localhost:8080"
-                )
+                    message += f" {len(concealed_boxes)} person(s) with concealed face."
 
                 media_url_prefix = os.getenv("MEDIA_URL_PREFIX")
                 media_url = None

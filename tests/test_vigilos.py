@@ -1,9 +1,12 @@
 from types import SimpleNamespace
+import cv2
 import numpy as np
 import pytest
 
 import app as web_app
 import detector as det_mod
+import engine as eng_mod
+from alert import AlertConfig, AlertSender
 from face_checker import CONSECUTIVE_THRESHOLD, FaceOcclusionChecker
 from utils import VideoRingBuffer, append_csv, init_csv, init_db, insert_db
 
@@ -56,10 +59,8 @@ def test_face_occlusion_checker_debounces_consecutive_misses():
     for _ in range(CONSECUTIVE_THRESHOLD - 1):
         assert checker.check(frame, person) == []
 
-    # Reaches consecutive threshold on the Nth miss
     assert checker.check(frame, person) == person
 
-    # A visible face resets the miss counter
     checker._has_face = lambda _crop: True
     assert checker.check(frame, person) == []
 
@@ -81,6 +82,33 @@ def test_ring_buffer_and_logging_roundtrip(tmp_path):
     assert "knife,0.91,snap.jpg" in csv_path.read_text()
 
 
+def test_process_client_frame_jpeg_roundtrip_and_invalid_bytes(monkeypatch, tmp_path):
+    monkeypatch.setattr(eng_mod, "save_frame_snapshot", lambda _f: str(tmp_path / "snap.jpg"))
+    monkeypatch.setattr(eng_mod, "append_csv", lambda *_args: None)
+    monkeypatch.setattr(eng_mod, "insert_db", lambda *_args: None)
+
+    eng = eng_mod.DetectionEngine()
+    eng._detector = SimpleNamespace(
+        detect=lambda _f: ([("knife", 0.88, (10, 10, 40, 40))], []),
+        draw_detections=lambda f, _d: f,
+        draw_concealment_warnings=lambda f, _c: f,
+    )
+    eng._face_checker = SimpleNamespace(check=lambda _f, _p: [])
+    eng._alerter = AlertSender(AlertConfig(None, None, None, None, None))
+
+    # Invalid image bytes fail safely
+    assert eng.process_client_frame(b"not-a-jpeg") == (b"", False)
+
+    # Real JPEG-encoded synthetic frame
+    ok, raw_jpg = cv2.imencode(".jpg", np.zeros((120, 160, 3), dtype=np.uint8))
+    assert ok
+    out_bytes, has_weapon = eng.process_client_frame(raw_jpg.tobytes())
+    assert has_weapon is True
+    assert out_bytes.startswith(b"\xff\xd8")
+    assert eng.total_detections == 1
+    assert eng.threat_counts["knife"] == 1
+
+
 def test_flask_status_and_control_routes(monkeypatch, tmp_path):
     db_path = tmp_path / "detections.db"
     init_db(str(db_path))
@@ -91,7 +119,6 @@ def test_flask_status_and_control_routes(monkeypatch, tmp_path):
     assert status_res.status_code == 200
     assert status_res.get_json()["status"] == "stopped"
 
-    # Mutating control routes require POST
     assert client.get("/api/control/start").status_code == 405
     assert client.post("/api/control/start").status_code == 200
     assert client.post("/api/control/stop").status_code == 200
