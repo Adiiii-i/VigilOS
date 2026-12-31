@@ -1,24 +1,3 @@
-import sys
-
-# Alleviate Hugging Face ZeroGPU restriction dynamically in entry point
-try:
-    import spaces
-except ImportError:
-    class DummySpaces:
-        @staticmethod
-        def GPU(func=None, duration=None):
-            if func is not None:
-                return func
-            def decorator(f):
-                return f
-            return decorator
-    sys.modules["spaces"] = DummySpaces
-    import spaces
-
-@spaces.GPU
-def dummy_gpu_checker():
-    pass
-
 import os
 import sqlite3
 from flask import Flask, render_template, Response, jsonify, request
@@ -27,13 +6,14 @@ from utils import DEFAULT_DB_PATH
 
 app = Flask(__name__)
 
-# Single global engine instance
+# Single global engine instance (started when launched via __main__ or VIGILOS_AUTOSTART=1)
 engine = DetectionEngine(
     camera_index=int(os.getenv("CAMERA_INDEX", "0")),
     model_name=os.getenv("MODEL_NAME", "yolov8n.pt"),
     conf_threshold=float(os.getenv("CONF_THRESHOLD", "0.4")),
 )
-engine.start()
+if os.getenv("VIGILOS_AUTOSTART", "0") == "1":
+    engine.start()
 
 
 # ---------------------------------------------------------------------------
@@ -83,13 +63,13 @@ def api_logs():
         return jsonify({"error": str(e)}), 500
 
 
-@app.route("/api/control/stop")
+@app.route("/api/control/stop", methods=["POST"])
 def api_stop():
     engine.stop()
     return jsonify({"ok": True, "status": "stopped"})
 
 
-@app.route("/api/control/start")
+@app.route("/api/control/start", methods=["POST"])
 def api_start():
     engine.start()
     return jsonify({"ok": True, "status": "starting"})
@@ -112,5 +92,6 @@ def api_process_frame():
 
 
 if __name__ == "__main__":
+    engine.start()
     port = int(os.getenv("PORT", 7860))
     app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
