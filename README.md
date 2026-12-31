@@ -8,103 +8,41 @@ app_port: 7860
 pinned: false
 ---
 
-## Violence Detection System (YOLOv8)
+# VigilOS (Experimental)
 
-A modular Python 3.10+ project that detects potentially violent objects (knife, gun, bottle, axe) using YOLOv8, sends WhatsApp alerts (Twilio or pywhatkit), saves a snapshot and a 10-second clip (5s before and 5s after), and logs detections to CSV and SQLite.
+Real-time hazardous-object (`knife`, `scissors`, `bottle`, `fork`) and face-occlusion monitoring prototype built with YOLOv8, MediaPipe Face Detection, Flask, and OpenCV.
 
-### Features
+## Scope & Known Limitations
 
-- **YOLOv8 detection** for target classes with configurable confidence threshold
-- **Apple Silicon acceleration** — auto-detects MPS (Metal) GPU, falls back to CUDA or CPU
-- **Face occlusion detection** — flags persons whose face is not visible (mask, hood, turned away) using MediaPipe
-- **Smart frame skipping** — runs inference every 3rd frame, reuses cached bounding boxes for smooth display
-- **WhatsApp alert** via Twilio (recommended, headless) or pywhatkit (requires WhatsApp Web)
-- Saves snapshot image and 10s video clip (pre/post)
-- Logs to `logs/detections.csv` and `logs/detections.db`
-- Modular structure for future action/audio/IoT extensions
+- **Object-based heuristic, not action recognition**: VigilOS filters pretrained YOLOv8 COCO classes (`person=0`, `bottle=39`, `fork=42`, `knife=43`, `scissors=76`) plus MediaPipe BlazeFace presence in the upper body crop. It does **not** run temporal action recognition or fight/violence classification, and common household items (`bottle`, `fork`) will trigger alerts unless tuned or replaced with a custom-trained model.
+- **Face-occlusion heuristic**: Flags a person as `CONCEALED` after 3 consecutive frames without a detected face in the top 40% crop of the bounding box (`face_checker.py`). Side profiles, low light, or missing `blaze_face_short_range.tflite` disable or degrade this check.
+- **Alerting**: WhatsApp alerts require Twilio credentials or an active WhatsApp Web session (`pywhatkit`). Snapshots and 10-second ring-buffer clips are saved locally under `media/` and logged to CSV/SQLite (`logs/`).
 
-### Project Structure
+## Architecture
 
-- `main.py`: runs capture, detection, alerting, logging
-- `detector.py`: YOLOv8 wrapper with MPS/CUDA/CPU auto-detection and COCO class filtering
-- `face_checker.py`: MediaPipe-based face occlusion / concealment checker
-- `alert.py`: WhatsApp via Twilio/pywhatkit
-- `utils.py`: helpers (timestamps, saving, CSV/SQLite, ring buffer)
-- `requirements.txt`: dependencies
+- `app.py`: Flask dashboard server (`/api/status`, `/api/logs`, `/api/process_frame`, `POST /api/control/start`, `POST /api/control/stop`)
+- `engine.py`: Thread-safe `DetectionEngine` supporting browser-captured frame processing and optional local camera capture
+- `detector.py`: `YoloViolenceDetector` wrapper with MPS/CUDA/CPU selection and COCO class filtering
+- `face_checker.py`: `FaceOcclusionChecker` with 3-frame consecutive debouncing
+- `utils.py`: `VideoRingBuffer`, CSV/SQLite logging, snapshot persistence
+- `alert.py`: Optional Twilio / `pywhatkit` WhatsApp dispatcher
 
-### Setup
-
-1. Python 3.10+
-2. Create a virtual environment
+## Setup & Tests
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-```
-
-3. Install dependencies
-
-```bash
+source .venv/bin/activate
 pip install -r requirements.txt
+python app.py
 ```
 
-4. Optional: Configure environment for alerts. Create `.env` in project root (or use system environment variables). See `.env.example` below.
-
-### .env example
-
-```
-# Twilio (recommended)
-TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-TWILIO_AUTH_TOKEN=your_auth_token
-TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
-TWILIO_WHATSAPP_TO=whatsapp:+91XXXXXXXXXX
-
-# pywhatkit (fallback)
-WHATSAPP_PHONE=+91XXXXXXXXXX
-
-# Optional: if you host media files and want to include them as media_url
-MEDIA_URL_PREFIX=https://your.cdn.example/media
-```
-
-### Usage
-
-- Default camera index 0, YOLOv8 nano model, 50% confidence threshold
+Run unit tests (uses synthetic frames and mocked YOLO outputs; no webcam required):
 
 ```bash
-python main.py
+pip install pytest
+pytest -v
 ```
 
-- Stop with 'q' in the display window
+## License
 
-### Performance Tuning
-
-| Setting              | Default    | How to change                          | Effect                          |
-| -------------------- | ---------- | -------------------------------------- | ------------------------------- |
-| Inference resolution | 416        | `IMG_SIZE=320 python main.py`          | Smaller = faster, less accurate |
-| Model                | yolov8n.pt | `MODEL_NAME=yolov8m.pt python main.py` | Larger = more accurate, slower  |
-| Confidence           | 0.5        | `CONF_THRESHOLD=0.7 python main.py`    | Higher = fewer false positives  |
-| Debug detections     | off        | `DEBUG_DETECTIONS=1 python main.py`    | Print raw YOLO output           |
-
-**Device auto-detection**: The system automatically uses Apple MPS (Metal) on Apple Silicon Macs, CUDA on NVIDIA GPUs, or CPU as fallback. No configuration needed.
-
-**CoreML export** (optional, macOS-only, maximum speed):
-
-```bash
-yolo export model=yolov8n.pt format=coreml
-```
-
-Then load the `.mlpackage` for native Neural Engine inference.
-
-### Notes
-
-- On macOS, grant camera and screen control permissions to Terminal/IDE if using pywhatkit.
-- Twilio Sandbox for WhatsApp requires joining the sandbox from your phone.
-- Local file attachments in WhatsApp require a public URL; otherwise, the message will be text-only. The snapshot/clip are always saved locally in `media/`.
-- Face occlusion detection requires `mediapipe`. If not installed, the feature is silently disabled.
-
-### Future expansion
-
-- Add action recognition models for fights/punching/kicking
-- Integrate audio event detection (screams, gunshots)
-- Add GPIO/IoT triggers for alarms/locks
-- Fine-tune YOLOv8 on weapon-specific datasets (Roboflow) for better knife/gun accuracy
+MIT License — see [LICENSE](LICENSE).

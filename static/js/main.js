@@ -351,7 +351,7 @@ async function setRunningState(shouldRun) {
 async function toggleEngine() {
   const action = running ? 'stop' : 'start';
   try {
-    const res = await fetch(`/api/control/${action}`);
+    const res = await fetch(`/api/control/${action}`, { method: 'POST' });
     const data = await res.json();
     if (data.ok) {
       setRunningState(!running);
